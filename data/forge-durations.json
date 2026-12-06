@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "source": {
+    "url": "https://github.com/SkyCryptWebsite/SkyCrypt-Backend/blob/dev/src/constants/mining.go",
+    "blob_sha": "3b5b792f2289e3a1916d70ef2fe20009dc8d2090"
+  },
+  "items": {
+    "REFINED_DIAMOND": {
+      "name": "Refined Diamond",
+      "base_seconds": 28800
+    },
+    "REFINED_MITHRIL": {
+      "name": "Refined Mithril",
+      "base_seconds": 21600
+    },
+    "REFINED_TITANIUM": {
+      "name": "Refined Titanium",
+      "base_seconds": 43200
+    },
+    "REFINED_TUNGSTEN": {
+      "name": "Refined Tungsten",
+      "base_seconds": 3600
+    },
+    "REFINED_UMBER": {
+      "name": "Refined Umber",
+      "base_seconds": 3600
+    },
+    "MITHRIL_NECKLACE": {
+      "name": "Mithril Necklace",
+      "base_seconds": 3600
+    },
+    "MITHRIL_CLOAK": {
+      "name": "Mithril Cloak",
+      "base_seconds": 3600
+    },
+    "MITHRIL_BELT": {
+      "name": "Mithril Belt",
+      "base_seconds": 3600
+    },
+    "MITHRIL_GAUNTLET": {
+      "name": "Mithril Gauntlet",
+      "base_seconds": 3600
+    },
+    "TITANIUM_NECKLACE": {
+      "name": "Titanium Necklace",
+      "base_seconds": 16200
+    },
+    "TITANIUM_CLOAK": {
+      "name": "Titanium Cloak",
+      "base_seconds": 16200
+    },
+    "TITANIUM_BELT": {
+      "name": "Titanium Belt",
+      "base_seconds": 16200
+    },
+    "TITANIUM_GAUNTLET": {
+      "name": "Titanium Gauntlet",
+      "base_seconds": 16200
+    },
+    "TITANIUM_TALISMAN": {
+      "name": "Titanium Talisman",
+      "base_seconds": 50400
+    },
+    "TITANIUM_RING": {
+      "name": "Titanium Ring",
+      "base_seconds": 72000
+    },
+    "TITANIUM_ARTIFACT": {
+      "name": "Titanium Artifact",
+      "base_seconds": 129600
+    },
+    "TITANIUM_RELIC": {
+      "name": "Titanium Relic",
+      "base_seconds": 259200
+    },
+    "DIVAN_POWDER_COATING": {
+      "name": "Divan Powder Coating",
+      "base_seconds": 129600
+    },
+    "DIVAN_HELMET": {
+      "name": "Helmet Of Divan",
+      "base_seconds": 86400
+    },
+    "DIVAN_CHESTPLATE": {
+      "name": "Chestplate Of Divan",
+      "base_seconds": 86400
+    },
+    "DIVAN_LEGGINGS": {
+      "name": "Leggings Of Divan",
+      "base_seconds": 86400
+    },
+    "DIVAN_BOOTS": {
+      "name": "Boots Of Divan",
+      "base_seconds": 86400
+    },
+    "AMBER_NECKLACE": {
+      "name": "Amber Necklace",
+      "base_seconds": 86400
+    },
+    "SAPPHIRE_CLOAK": {
+      "name": "Sapphire Cloak",
+      "base_seconds": 86400
+    },
+    "JADE_BELT": {
+      "name": "Jade Belt",
+      "base_seconds": 86400
+    },
+    "AMETHYST_GAUNTLET": {
+      "name": "Amethyst Gauntlet",
+      "base_seconds": 86400
+    },
+    "GEMSTONE_CHAMBER": {
+      "name": "Gemstone Chamber",
+      "base_seconds": 14400
+    },
+    "DWARVEN_HANDWARMERS": {
+      "name": "Dwarven Handwarmers",
+      "base_seconds": 14400
+    },
+    "DWARVEN_METAL": {
+      "name": "Dwarven Metal Talisman",
+      "base_seconds": 86400
+    },
+    "DIVAN_PENDANT": {
+      "name": "Pendant of Divan",
+      "base_seconds": 604800
+    },
+    "POWER_RELIC": {
+      "name": "Relic of Power",
+      "base_seconds": 28800
+    },
+    "PERFECT_AMBER_GEM": {
+      "name": "Perfect Amber Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_AMETHYST_GEM": {
+      "name": "Perfect Amethyst Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_JADE_GEM": {
+      "name": "Perfect Jade Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_JASPER_GEM": {
+      "name": "Perfect Jasper Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_OPAL_GEM": {
+      "name": "Perfect Opal Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_RUBY_GEM": {
+      "name": "Perfect Ruby Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_SAPPHIRE_GEM": {
+      "name": "Perfect Sapphire Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_TOPAZ_GEM": {
+      "name": "Perfect Topaz Gemstone",
+      "base_seconds": 72000
+    },
+    "PERFECT_AQUAMARINE_GEM": {
+      "name": "Perfect Aquamarine Gem",
+      "base_seconds": 72000
+    },
+    "PERFECT_CITRINE_GEM": {
+      "name": "Perfect Citrine Gem",
+      "base_seconds": 72000
+    },
+    "PERFECT_ONYX_GEM": {
+      "name": "Perfect Onyx Gem",
+      "base_seconds": 72000
+    },
+    "PERFECT_PERIDOT_GEM": {
+      "name": "Perfect Peridot Gem",
+      "base_seconds": 72000
+    },
+    "BEJEWELED_HANDLE": {
+      "name": "Bejeweled Handle",
+      "base_seconds": 30
+    },
+    "DRILL_ENGINE": {
+      "name": "Drill Motor",
+      "base_seconds": 108000
+    },
+    "FUEL_TANK": {
+      "name": "Fuel Canister",
+      "base_seconds": 36000
+    },
+    "GEMSTONE_MIXTURE": {
+      "name": "Gemstone Mixture",
+      "base_seconds": 14400
+    },
+    "GLACITE_AMALGAMATION": {
+      "name": "Glacite Amalgamation",
+      "base_seconds": 14400
+    },
+    "GOLDEN_PLATE": {
+      "name": "Golden Plate",
+      "base_seconds": 21600
+    },
+    "MITHRIL_PLATE": {
+      "name": "Mithril Plate",
+      "base_seconds": 64800
+    },
+    "TUNGSTEN_PLATE": {
+      "name": "Tungsten Plate",
+      "base_seconds": 10800
+    },
+    "UMBER_PLATE": {
+      "name": "Umber Plate",
+      "base_seconds": 10800
+    },
+    "PERFECT_PLATE": {
+      "name": "Perfect Plate",
+      "base_seconds": 1800
+    },
+    "DIAMONITE": {
+      "name": "Diamonite",
+      "base_seconds": 21600
+    },
+    "POCKET_ICEBERG": {
+      "name": "Pocket Iceberg",
+      "base_seconds": 21600
+    },
+    "PETRIFIED_STARFALL": {
+      "name": "Petrified Starfall",
+      "base_seconds": 21600
+    },
+    "PURE_MITHRIL": {
+      "name": "Pure Mithril",
+      "base_seconds": 21600
+    },
+    "ROCK_GEMSTONE": {
+      "name": "Dwarven Geode",
+      "base_seconds": 21600
+    },
+    "TITANIUM_TESSERACT": {
+      "name": "Titanium Tesseract",
+      "base_seconds": 21600
+    },
+    "GLEAMING_CRYSTAL": {
+      "name": "Gleaming Crystal",
+      "base_seconds": 21600
+    },
+    "HOT_STUFF": {
+      "name": "Scorched Topaz",
+      "base_seconds": 21600
+    },
+    "AMBER_MATERIAL": {
+      "name": "Amber Material",
+      "base_seconds": 21600
+    },
+    "FRIGID_HUSK": {
+      "name": "Frigid Husk",
+      "base_seconds": 21600
+    },
+    "BEJEWELED_COLLAR": {
+      "name": "Bejeweled Collar",
+      "base_seconds": 7200
+    },
+    "MOLE": {
+      "name": "[Lvl 1] Mole",
+      "base_seconds": 259200
+    },
+    "AMMONITE": {
+      "name": "[Lvl 1] Ammonite",
+      "base_seconds": 259200
+    },
+    "PENGUIN": {
+      "name": "[Lvl 1] Penguin",
+      "base_seconds": 604800
+    },
+    "TYRANNOSAURUS": {
+      "name": "[Lvl 1] T-Rex",
+      "base_seconds": 604800
+    },
+    "SPINOSAURUS": {
+      "name": "[Lvl 1] Spinosaurus",
+      "base_seconds": 604800
+    },
+    "GOBLIN": {
+      "name": "[Lvl 1] Goblin",
+      "base_seconds": 604800
+    },
+    "ANKYLOSAURUS": {
+      "name": "[Lvl 1] Ankylosaurus",
+      "base_seconds": 604800
+    },
+    "MAMMOTH": {
+      "name": "[Lvl 1] Mammoth",
+      "base_seconds": 604800
+    },
+    "MITHRIL_DRILL_1": {
+      "name": "Mithril Drill SX-R226",
+      "base_seconds": 14400
+    },
+    "MITHRIL_DRILL_2": {
+      "name": "Mithril Drill SX-R326",
+      "base_seconds": 30
+    },
+    "GEMSTONE_DRILL_1": {
+      "name": "Ruby Drill TX-15",
+      "base_seconds": 14400
+    },
+    "GEMSTONE_DRILL_2": {
+      "name": "Gemstone Drill LT-522",
+      "base_seconds": 30
+    },
+    "GEMSTONE_DRILL_3": {
+      "name": "Topaz Drill KGR-12",
+      "base_seconds": 30
+    },
+    "GEMSTONE_DRILL_4": {
+      "name": "Jasper Drill X",
+      "base_seconds": 30
+    },
+    "POLISHED_TOPAZ_ROD": {
+      "name": "Polished Topaz Rod",
+      "base_seconds": 43200
+    },
+    "TITANIUM_DRILL_1": {
+      "name": "Titanium Drill DR-X355",
+      "base_seconds": 14400
+    },
+    "TITANIUM_DRILL_2": {
+      "name": "Titanium Drill DR-X455",
+      "base_seconds": 30
+    },
+    "TITANIUM_DRILL_3": {
+      "name": "Titanium Drill DR-X555",
+      "base_seconds": 30
+    },
+    "TITANIUM_DRILL_4": {
+      "name": "Titanium Drill DR-X655",
+      "base_seconds": 30
+    },
+    "CHISEL": {
+      "name": "Chisel",
+      "base_seconds": 14400
+    },
+    "REINFORCED_CHISEL": {
+      "name": "Reinforced Chisel",
+      "base_seconds": 30
+    },
+    "GLACITE_CHISEL": {
+      "name": "Glacite-Plated Chisel",
+      "base_seconds": 30
+    },
+    "PERFECT_CHISEL": {
+      "name": "Perfect Chisel",
+      "base_seconds": 30
+    },
+    "DIVAN_DRILL": {
+      "name": "Divan's Drill",
+      "base_seconds": 30
+    },
+    "STARFALL_SEASONING": {
+      "name": "Starfall Seasoning",
+      "base_seconds": 64800
+    },
+    "GOBLIN_OMELETTE": {
+      "name": "Goblin Omelette",
+      "base_seconds": 64800
+    },
+    "GOBLIN_OMELETTE_BLUE_CHEESE": {
+      "name": "Blue Cheese Goblin Omelette",
+      "base_seconds": 64800
+    },
+    "GOBLIN_OMELETTE_PESTO": {
+      "name": "Pesto Goblin Omelette",
+      "base_seconds": 64800
+    },
+    "GOBLIN_OMELETTE_SPICY": {
+      "name": "Spicy Goblin Omelette",
+      "base_seconds": 64800
+    },
+    "GOBLIN_OMELETTE_SUNNY_SIDE": {
+      "name": "Sunny Side Goblin Omelette",
+      "base_seconds": 64800
+    },
+    "TUNGSTEN_KEYCHAIN": {
+      "name": "Tungsten Regulator",
+      "base_seconds": 64800
+    },
+    "MITHRIL_DRILL_ENGINE": {
+      "name": "Mithril-Plated Drill Engine",
+      "base_seconds": 86400
+    },
+    "TITANIUM_DRILL_ENGINE": {
+      "name": "Titanium-Plated Drill Engine",
+      "base_seconds": 30
+    },
+    "RUBY_POLISHED_DRILL_ENGINE": {
+      "name": "Ruby-polished Drill Engine",
+      "base_seconds": 30
+    },
+    "SAPPHIRE_POLISHED_DRILL_ENGINE": {
+      "name": "Sapphire-polished Drill Engine",
+      "base_seconds": 30
+    },
+    "AMBER_POLISHED_DRILL_ENGINE": {
+      "name": "Amber-polished Drill Engine",
+      "base_seconds": 30
+    },
+    "MITHRIL_FUEL_TANK": {
+      "name": "Mithril-Infused Fuel Tank",
+      "base_seconds": 86400
+    },
+    "TITANIUM_FUEL_TANK": {
+      "name": "Titanium-Infused Fuel Tank",
+      "base_seconds": 30
+    },
+    "GEMSTONE_FUEL_TANK": {
+      "name": "Gemstone Fuel Tank",
+      "base_seconds": 30
+    },
+    "PERFECTLY_CUT_FUEL_TANK": {
+      "name": "Perfectly-Cut Fuel Tank",
+      "base_seconds": 30
+    },
+    "BEACON_2": {
+      "name": "Beacon II",
+      "base_seconds": 72000
+    },
+    "BEACON_3": {
+      "name": "Beacon III",
+      "base_seconds": 108000
+    },
+    "BEACON_4": {
+      "name": "Beacon IV",
+      "base_seconds": 144000
+    },
+    "BEACON_5": {
+      "name": "Beacon V",
+      "base_seconds": 180000
+    },
+    "FORGE_TRAVEL_SCROLL": {
+      "name": "Travel Scroll to the Dwarven Forge",
+      "base_seconds": 18000
+    },
+    "BASE_CAMP_TRAVEL_SCROLL": {
+      "name": "Travel Scroll to the Dwarven Base Camp",
+      "base_seconds": 36000
+    },
+    "POWER_CRYSTAL": {
+      "name": "Power Crystal",
+      "base_seconds": 7200
+    },
+    "SECRET_RAILROAD_PASS": {
+      "name": "Secret Railroad Pass",
+      "base_seconds": 30
+    },
+    "TUNGSTEN_KEY": {
+      "name": "Tungsten Key",
+      "base_seconds": 1800
+    },
+    "UMBER_KEY": {
+      "name": "Umber Key",
+      "base_seconds": 1800
+    },
+    "SKELETON_KEY": {
+      "name": "Skeleton Key",
+      "base_seconds": 1800
+    },
+    "PORTABLE_CAMPFIRE": {
+      "name": "Portable Campfire",
+      "base_seconds": 1800
+    }
+  }
+}
