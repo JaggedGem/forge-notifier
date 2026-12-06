@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use crate::{
-    hypixel::{header, retry_after, seconds},
+    HTTP_TIMEOUT,
+    hypixel::{MAX_FORGE_SLOTS, Snapshot, header, retry_after, seconds},
     store::{Job, Store},
     timing::quick_forge_permille,
 };
@@ -20,7 +21,20 @@ pub struct Discord<'a> {
     webhook: Option<Url>,
     player: &'a str,
     mention_user_id: Option<NonZeroU64>,
+    mention_cooldown: Duration,
+    startup: Option<Startup>,
     paused: bool,
+}
+
+struct Startup {
+    payload: Payload,
+    retry_at_ms: i64,
+    attempts: u32,
+}
+
+enum Delivery {
+    Startup(Startup),
+    Job(Job),
 }
 
 impl<'a> Discord<'a> {
@@ -29,6 +43,7 @@ impl<'a> Discord<'a> {
         webhook: Option<Url>,
         player: &'a str,
         mention_user_id: Option<NonZeroU64>,
+        mention_cooldown: Duration,
     ) -> Self {
         let webhook = webhook.map(|mut url| {
             let pairs: Vec<_> = url
@@ -47,52 +62,133 @@ impl<'a> Discord<'a> {
             webhook,
             player,
             mention_user_id,
+            mention_cooldown,
+            startup: None,
             paused: false,
         }
+    }
+
+    pub fn queue_startup(&mut self, snapshot: &Snapshot, jobs: &[Job], now: i64) {
+        self.startup = Some(Startup {
+            payload: Payload::for_startup(snapshot, jobs, self.player, now),
+            retry_at_ms: now,
+            attempts: 0,
+        });
     }
 
     pub async fn next_attempt(&self, store: &mut Store, player_uuid: &str) -> Result<Option<i64>> {
         if self.paused {
             return Ok(None);
         }
-        store
-            .next_attempt(player_uuid, self.webhook.is_none())
-            .await
+        let dry_run = self.webhook.is_none();
+        let job = store.next_job_attempt(player_uuid, dry_run).await?;
+        let next = job
+            .into_iter()
+            .chain(self.startup.as_ref().map(|status| status.retry_at_ms))
+            .min();
+        if let Some(next) = next
+            && !dry_run
+        {
+            return Ok(Some(next.max(store.discord_resume_ms().await?)));
+        }
+        Ok(next)
     }
 
     pub async fn deliver(&mut self, store: &mut Store, player_uuid: &str, now: i64) -> Result<()> {
-        let Some(job) = store
-            .due_job(player_uuid, self.webhook.is_none(), now)
-            .await?
-        else {
+        if self.paused || (self.webhook.is_some() && store.discord_resume_ms().await? > now) {
             return Ok(());
+        }
+        let dry_run = self.webhook.is_none();
+        let delivery =
+            if let Some(status) = self.startup.take_if(|status| status.retry_at_ms <= now) {
+                Delivery::Startup(status)
+            } else if let Some(job) = store.due_job(player_uuid, dry_run, now).await? {
+                Delivery::Job(job)
+            } else {
+                return Ok(());
+            };
+
+        // Reserve before sending because Discord may accept a mention even if confirmation is lost.
+        let reservation = if dry_run {
+            time_after(now, self.mention_cooldown)
+        } else {
+            time_after(now, self.mention_cooldown.saturating_add(HTTP_TIMEOUT))
         };
-        let payload = Payload::for_job(&job, self.player, self.mention_user_id)?;
+        let mut mention = None;
+        let job_payload;
+        let (payload, attempts) = match &delivery {
+            Delivery::Startup(status) => (&status.payload, status.attempts),
+            Delivery::Job(job) => {
+                if let Some(id) = self.mention_user_id
+                    && store
+                        .reserve_mention(&id.to_string(), dry_run, now, reservation)
+                        .await?
+                {
+                    mention = Some(id);
+                }
+                job_payload = Payload::for_job(job, self.player, mention)?;
+                (&job_payload, job.attempts)
+            }
+        };
         let Some(webhook) = self.webhook.as_ref() else {
             writeln!(
                 io::stdout().lock(),
                 "{}",
-                serde_json::to_string_pretty(&payload)?
+                serde_json::to_string_pretty(payload)?
             )?;
-            store.previewed(job.id, now).await?;
+            if let Delivery::Job(job) = delivery {
+                store.previewed(job.id, now).await?;
+            }
             return Ok(());
         };
 
         let requested_at = Instant::now();
-        let (outcome, rate_delay) = self.post(webhook, &payload).await;
+        let (outcome, rate_delay) = self.post(webhook, payload).await;
         let now = time_after(now, requested_at.elapsed());
         if let Some(delay) = rate_delay {
             store.throttle_discord(time_after(now, delay)).await?;
         }
+        if let Some(id) = mention {
+            let resume = if matches!(
+                outcome,
+                Outcome::Rejected(_)
+                    | Outcome::Retry {
+                        rate_limited: true,
+                        ..
+                    }
+            ) {
+                now
+            } else {
+                time_after(now, self.mention_cooldown)
+            };
+            store
+                .settle_mention(&id.to_string(), reservation, resume)
+                .await?;
+        }
         match outcome {
-            Outcome::Confirmed(message_id) => store.delivered(job.id, &message_id, now).await?,
-            Outcome::Retry(reason) => {
-                let backoff = Duration::from_secs((5 * (1 << job.attempts.min(6))).min(300));
+            Outcome::Confirmed(message_id) => {
+                if let Delivery::Job(job) = delivery {
+                    store.delivered(job.id, &message_id, now).await?;
+                }
+            }
+            Outcome::Retry { reason, .. } => {
+                let backoff = Duration::from_secs((5 * (1 << attempts.min(6))).min(300));
                 let after = backoff.max(rate_delay.unwrap_or_default());
-                store.retry(job.id, time_after(now, after)).await?;
+                let retry_at_ms = time_after(now, after);
+                let label = match delivery {
+                    Delivery::Startup(mut status) => {
+                        status.attempts = attempts.saturating_add(1);
+                        status.retry_at_ms = retry_at_ms;
+                        self.startup = Some(status);
+                        "startup Forge status".to_owned()
+                    }
+                    Delivery::Job(job) => {
+                        store.retry(job.id, retry_at_ms).await?;
+                        job.item_id
+                    }
+                };
                 eprintln!(
-                    "Discord delivery for {} needs a retry ({reason}). Retrying in {:.1}s.",
-                    job.item_id,
+                    "Discord delivery for {label} needs a retry ({reason}). Retrying in {:.1}s.",
                     after.as_secs_f64()
                 );
             }
@@ -108,7 +204,7 @@ impl<'a> Discord<'a> {
 
     async fn post(&self, webhook: &Url, payload: &Payload) -> (Outcome, Option<Duration>) {
         let Ok(response) = self.client.post(webhook.clone()).json(payload).send().await else {
-            return (Outcome::Retry("request did not complete"), None);
+            return (Outcome::retry("request did not complete"), None);
         };
         let status = response.status();
         let headers = response.headers();
@@ -133,10 +229,16 @@ impl<'a> Discord<'a> {
                 .and_then(|body| body.retry_after)
                 .and_then(|value| seconds(&value.to_string()));
             let delay = delay.max(body).unwrap_or(Duration::from_secs(5));
-            return (Outcome::Retry("HTTP 429 rate limit"), Some(delay));
+            return (
+                Outcome::Retry {
+                    reason: "HTTP 429 rate limit",
+                    rate_limited: true,
+                },
+                Some(delay),
+            );
         }
         if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT {
-            return (Outcome::Retry("transient HTTP response"), delay);
+            return (Outcome::retry("transient HTTP response"), delay);
         }
         if !status.is_success() {
             return (Outcome::Rejected(status.as_u16()), delay);
@@ -150,7 +252,7 @@ impl<'a> Discord<'a> {
             Ok(message) if message.id.parse::<u64>().is_ok_and(|id| id > 0) => {
                 Outcome::Confirmed(message.id)
             }
-            _ => Outcome::Retry("Discord message confirmation was missing"),
+            _ => Outcome::retry("Discord message confirmation was missing"),
         };
         (outcome, delay)
     }
@@ -158,8 +260,20 @@ impl<'a> Discord<'a> {
 
 enum Outcome {
     Confirmed(String),
-    Retry(&'static str),
+    Retry {
+        reason: &'static str,
+        rate_limited: bool,
+    },
     Rejected(u16),
+}
+
+impl Outcome {
+    fn retry(reason: &'static str) -> Self {
+        Self::Retry {
+            reason,
+            rate_limited: false,
+        }
+    }
 }
 
 fn time_after(now: i64, duration: Duration) -> i64 {
@@ -190,12 +304,60 @@ struct Embed {
 
 #[derive(Serialize)]
 struct Field {
-    name: &'static str,
+    name: String,
     value: String,
     inline: bool,
 }
 
 impl Payload {
+    fn for_startup(snapshot: &Snapshot, jobs: &[Job], player: &str, now: i64) -> Self {
+        let minimum_unlocked = snapshot
+            .jobs
+            .last_key_value()
+            .map_or(0, |(&slot, _)| slot.max(2));
+        let unlocked = snapshot
+            .unlocked_slots
+            .unwrap_or_default()
+            .max(minimum_unlocked);
+        let extra = snapshot
+            .jobs
+            .keys()
+            .copied()
+            .filter(|&slot| slot > MAX_FORGE_SLOTS);
+        let fields = (1..=MAX_FORGE_SLOTS)
+            .chain(extra)
+            .map(|slot| {
+                let status = match jobs.iter().find(|job| job.slot == slot) {
+                    Some(job) => {
+                        let reported_finish = snapshot
+                            .jobs
+                            .get(&slot)
+                            .and_then(|observed| observed.api_finish_ms);
+                        startup_job_status(job, reported_finish, now)
+                    }
+                    None if slot <= unlocked => "Empty".to_owned(),
+                    None if snapshot.unlocked_slots.is_some() => "Locked".to_owned(),
+                    None => "Availability unknown".to_owned(),
+                };
+                field(format!("Slot {slot}"), status, false)
+            })
+            .collect();
+        Self {
+            content: None,
+            embeds: [Embed {
+                title: "Forge status at startup".to_owned(),
+                description: format!(
+                    "**{}** · {}\nChecked {}",
+                    discord_text(player),
+                    discord_text(&snapshot.profile_name),
+                    timestamp(now)
+                ),
+                fields,
+            }],
+            allowed_mentions: AllowedMentions::Disabled { parse: [] },
+        }
+    }
+
     pub fn for_job(job: &Job, player: &str, mention_user_id: Option<NonZeroU64>) -> Result<Self> {
         let recipe = &job
             .recipe
@@ -268,9 +430,36 @@ impl Payload {
     }
 }
 
-fn field(name: &'static str, value: String, inline: bool) -> Field {
+fn startup_job_status(job: &Job, reported_finish_ms: Option<i64>, now: i64) -> String {
+    let item = discord_text(
+        job.recipe
+            .as_ref()
+            .map_or(&job.item_id, |saved| &saved.recipe.name),
+    );
+    let reported = reported_finish_ms.or(job.api_finish_ms);
+    let Some(finish) = reported.or_else(|| job.finish_ms()) else {
+        return format!("**{item}**\nFinish time unavailable");
+    };
+    let status = match (finish <= now, reported.is_some()) {
+        (true, true) => "Ready to claim",
+        (true, false) => "Ready to claim (estimated)",
+        _ => "Forging",
+    };
+    let finish_label = if reported.is_some() {
+        "Finish"
+    } else {
+        "Estimated finish"
+    };
+    format!(
+        "{status} · **{item}**\n{finish_label} {} (<t:{}:R>)",
+        timestamp(finish),
+        finish / 1000
+    )
+}
+
+fn field(name: impl Into<String>, value: String, inline: bool) -> Field {
     Field {
-        name,
+        name: name.into(),
         value,
         inline,
     }

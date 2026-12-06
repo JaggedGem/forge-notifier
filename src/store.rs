@@ -77,7 +77,7 @@ impl Store {
     pub async fn observe(
         &mut self,
         player_uuid: &str,
-        snapshot: Snapshot,
+        snapshot: &Snapshot,
         durations: &Durations,
         now: i64,
     ) -> Result<()> {
@@ -152,7 +152,26 @@ impl Store {
         Ok(())
     }
 
-    pub async fn next_attempt(&mut self, player: &str, dry_run: bool) -> Result<Option<i64>> {
+    pub async fn snapshot_jobs(&mut self, player: &str, snapshot: &Snapshot) -> Result<Vec<Job>> {
+        let mut jobs = Vec::with_capacity(snapshot.jobs.len());
+        for observed in snapshot.jobs.values() {
+            let job = sqlx::query_as::<_, Job>(
+                "SELECT * FROM forge_jobs WHERE player_uuid = ? AND profile_id = ? AND slot = ?
+                 AND item_id = ? AND start_ms = ?",
+            )
+            .bind(player)
+            .bind(&snapshot.profile_id)
+            .bind(i64::from(observed.slot))
+            .bind(&observed.id)
+            .bind(observed.start_ms)
+            .fetch_one(&mut self.connection)
+            .await?;
+            jobs.push(job);
+        }
+        Ok(jobs)
+    }
+
+    pub async fn next_job_attempt(&mut self, player: &str, dry_run: bool) -> Result<Option<i64>> {
         let next: Option<i64> = sqlx::query_scalar(
             "SELECT MIN(retry_at_ms) FROM forge_jobs WHERE player_uuid = ? AND state = 'ready'
              AND (? = 0 OR previewed_at_ms IS NULL)",
@@ -161,15 +180,15 @@ impl Store {
         .bind(dry_run)
         .fetch_one(&mut self.connection)
         .await?;
-        let next = if dry_run { next.map(|_| 0) } else { next };
-        if let Some(next) = next.filter(|_| !dry_run) {
-            let resume: Option<i64> =
-                sqlx::query_scalar("SELECT resume_ms FROM discord_throttle WHERE singleton = 1")
-                    .fetch_optional(&mut self.connection)
-                    .await?;
-            return Ok(Some(next.max(resume.unwrap_or_default())));
-        }
-        Ok(next)
+        Ok(if dry_run { next.map(|_| 0) } else { next })
+    }
+
+    pub async fn discord_resume_ms(&mut self) -> Result<i64> {
+        let resume: Option<i64> =
+            sqlx::query_scalar("SELECT resume_ms FROM discord_throttle WHERE singleton = 1")
+                .fetch_optional(&mut self.connection)
+                .await?;
+        Ok(resume.unwrap_or_default())
     }
 
     pub async fn due_job(&mut self, player: &str, dry_run: bool, now: i64) -> Result<Option<Job>> {
@@ -193,6 +212,37 @@ impl Store {
         .bind(resume)
         .execute(&mut self.connection)
         .await?;
+        Ok(())
+    }
+
+    pub async fn reserve_mention(
+        &mut self,
+        user_id: &str,
+        dry_run: bool,
+        now: i64,
+        resume: i64,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "INSERT INTO discord_mentions VALUES (?, ?, ?) ON CONFLICT(user_id, dry_run)
+             DO UPDATE SET resume_ms = excluded.resume_ms WHERE discord_mentions.resume_ms <= ?",
+        )
+        .bind(user_id)
+        .bind(dry_run)
+        .bind(resume)
+        .bind(now)
+        .execute(&mut self.connection)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub async fn settle_mention(
+        &mut self,
+        user_id: &str,
+        reservation: i64,
+        resume: i64,
+    ) -> Result<()> {
+        sqlx::query("UPDATE discord_mentions SET resume_ms = ? WHERE user_id = ? AND dry_run = 0 AND resume_ms = ?")
+            .bind(resume).bind(user_id).bind(reservation).execute(&mut self.connection).await?;
         Ok(())
     }
 

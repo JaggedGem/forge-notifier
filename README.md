@@ -24,7 +24,7 @@ nano .env
 ./target/release/forge-notifier --dry-run
 ```
 
-Dry-run mode polls Hypixel and prints each eligible webhook payload as JSON. It requires a Hypixel key and player UUID. By default it uses `forge-notifier-dry-run.sqlite3`, while normal mode uses `forge-notifier.sqlite3`. A preview leaves the job eligible for live delivery if both modes use the same `DATABASE_PATH`. Press Ctrl-C to stop the preview and run `./target/release/forge-notifier` from the project directory for live delivery.
+Dry-run mode polls Hypixel and prints the startup status and eligible alert payloads as JSON. It requires a Hypixel key and player UUID. By default it uses `forge-notifier-dry-run.sqlite3`, while normal mode uses `forge-notifier.sqlite3`. A preview leaves the job eligible for live delivery if both modes use the same `DATABASE_PATH`. Press Ctrl-C to stop the preview and run `./target/release/forge-notifier` from the project directory for live delivery.
 
 ### Keep it running after SSH disconnects
 
@@ -62,7 +62,8 @@ After changing `.env` or rebuilding the binary, run `systemctl --user restart fo
 | `HYPIXEL_API_KEY` | Application key from the Hypixel Developer Dashboard. |
 | `PLAYER_UUID` | Minecraft UUID, with or without dashes. |
 | `DISCORD_WEBHOOK_URL` | Discord webhook URL. Optional in dry-run mode. |
-| `DISCORD_MENTION_USER_ID` | Optional numeric user ID to mention above each embed. |
+| `DISCORD_MENTION_USER_ID` | Optional numeric user ID to mention on completion alerts. |
+| `DISCORD_MENTION_COOLDOWN_POLLS` | Minimum time between mentions, in configured polling intervals. Defaults to `3` (3 minutes at the default poll interval). |
 | `SKYBLOCK_PROFILE_UUID` | Track a specific profile UUID. |
 | `SKYBLOCK_PROFILE_NAME` | Track a profile by its in-game name, matched case-insensitively. |
 | `PLAYER_NAME` | Optional display name for the embed. Defaults to the player UUID. |
@@ -71,7 +72,7 @@ After changing `.env` or rebuilding the binary, run `systemctl --user restart fo
 
 Set at most one profile selector. When both are empty, the notifier follows the profile marked `selected`. A profile UUID disambiguates profiles that share a name. Environment variables take precedence over `.env`. Keep `.env` and the webhook URL private. [Hypixel Public API](https://api.hypixel.net/)
 
-In Discord, enable **User Settings → Advanced → Developer Mode**. Right-click the target user, choose **Copy User ID**, and paste the number into `DISCORD_MENTION_USER_ID` in `.env`. The webhook allows mentions of that user only. Leave the setting blank to send alerts with mentions disabled. [Copy a Discord user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID) · [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
+In Discord, enable **User Settings → Advanced → Developer Mode**. Right-click the target user, choose **Copy User ID**, and paste the number into `DISCORD_MENTION_USER_ID` in `.env`. The webhook allows mentions of that user only. Leave the setting blank to send alerts with mentions disabled. During the cooldown, completion alerts continue without a mention. SQLite preserves the cooldown across restarts, including when Discord might have accepted a mention before a connection failed. [Copy a Discord user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID) · [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
 
 ## Timing
 
@@ -83,10 +84,11 @@ Update [data/forge-durations.json](data/forge-durations.json) when recipes chang
 
 ## Tracking and delivery
 
+- On every startup, the first complete Forge snapshot produces one status embed without a mention. It shows jobs in progress, jobs ready to claim, and empty or locked slots. It uses Heart of the Mountain experience to identify unlocked slots and shows availability as unknown when the profile lacks enough data. [Forge slot unlocks](https://hypixelskyblock.minecraft.wiki/w/Heart_of_the_Mountain#Leveling)
 - The first complete snapshot for each player and profile skips jobs whose timers have already elapsed. The notifier identifies future alerts by profile UUID, player UUID, slot, item ID, and start time.
 - The notifier queues a newly due alert after a complete Forge snapshot. Failed requests and missing or malformed Forge data preserve saved jobs. An explicit empty `forge_1` object is a valid empty snapshot.
 - After a restart, a complete snapshot can recover alerts for jobs tracked before downtime. A job seen missing before its deadline can only become eligible after it reappears. A newer job’s start time can reveal early slot reuse across a poll gap. Already queued Discord alerts can still be sent during a Hypixel outage.
 - Discord confirms each post through `wait=true`. The notifier stores the returned message ID and delivery time in SQLite. It retries `429`, network failures, timeouts, `5xx`, and missing confirmations using backoff. A permanent Discord rejection leaves alerts queued until you correct the webhook and restart the process. [Discord webhook confirmation](https://docs.discord.com/developers/resources/webhook#execute-webhook) · [Discord rate limits](https://docs.discord.com/developers/topics/rate-limits)
 - A duplicate is possible if Discord accepts a post and the client loses the confirmation or stops before SQLite records it. Keep the same database across restarts to retain deduplication and retry state. The notifier locks the database against a second notifier process using the same file.
 
-Run `cargo test --locked` to check the timing regression, profile selection, restart and slot reuse behavior, and delivery retries against local mock HTTP servers.
+Run `cargo test --locked` to check the timing regression, profile selection, startup status, mention cooldown, restart and slot reuse behavior, and delivery retries against local mock HTTP servers.

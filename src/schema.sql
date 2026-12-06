@@ -36,3 +36,10 @@ CREATE TABLE IF NOT EXISTS discord_throttle (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     resume_ms INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS discord_mentions (
+    user_id TEXT NOT NULL,
+    dry_run INTEGER NOT NULL,
+    resume_ms INTEGER NOT NULL,
+    PRIMARY KEY (user_id, dry_run)
+);

@@ -22,8 +22,15 @@ pub struct Snapshot {
     pub profile_id: String,
     pub profile_name: String,
     pub quick_forge_level: i64,
+    pub unlocked_slots: Option<i64>,
     pub jobs: BTreeMap<i64, ForgeJob>,
 }
+
+// The first two slots unlock at tier 2, followed by one per tier through tier 7.
+const SLOT_UNLOCK_XP: [f64; 7] = [
+    3_000.0, 3_000.0, 12_000.0, 37_000.0, 97_000.0, 197_000.0, 347_000.0,
+];
+pub const MAX_FORGE_SLOTS: i64 = SLOT_UNLOCK_XP.len() as i64;
 
 #[derive(Deserialize)]
 pub struct ForgeJob {
@@ -71,6 +78,7 @@ struct ForgeProcesses {
 struct SkillTree {
     #[serde(default)]
     nodes: HashMap<String, MiningNodes>,
+    experience: Option<Value>,
     // Use the live nodes unless the response also supplies an explicit selection and its trees.
     selected_loadout: Option<MiningSelection>,
     loadouts: Option<MiningLoadouts>,
@@ -79,6 +87,7 @@ struct SkillTree {
 #[derive(Deserialize)]
 struct MiningCore {
     nodes: Option<MiningNodes>,
+    experience: Option<Value>,
     #[serde(alias = "selected_loadout")]
     selected_slot: Option<LoadoutId>,
     #[serde(alias = "loadouts")]
@@ -110,6 +119,17 @@ enum LoadoutId {
 type MiningNodes = HashMap<String, Value>;
 
 impl Member {
+    fn unlocked_slots(&self) -> Option<i64> {
+        let xp = self
+            .skill_tree
+            .as_ref()
+            .and_then(|tree| tree.experience.as_ref())
+            .and_then(|experience| experience.get("mining"))
+            .and_then(Value::as_f64)
+            .or_else(|| self.mining_core.as_ref()?.experience.as_ref()?.as_f64())?;
+        (xp >= 0.0).then(|| SLOT_UNLOCK_XP.partition_point(|&required| required <= xp) as i64)
+    }
+
     fn quick_forge_level(&self) -> Result<i64> {
         let live = match self.skill_tree.as_ref() {
             Some(tree) => tree.active_mining_nodes()?,
@@ -198,6 +218,7 @@ impl ProfilesResponse {
         let member: Member = serde_json::from_value(tracked)
             .map_err(|_| anyhow!("forge or skill tree data is incomplete"))?;
         let quick_forge_level = member.quick_forge_level()?;
+        let unlocked_slots = member.unlocked_slots();
         let mut jobs = BTreeMap::new();
         for mut job in member.forge.forge_processes.forge_1.into_values() {
             ensure!(
@@ -223,6 +244,7 @@ impl ProfilesResponse {
             profile_id: id.simple().to_string(),
             profile_name: name,
             quick_forge_level,
+            unlocked_slots,
             jobs,
         })
     }

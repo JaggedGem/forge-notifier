@@ -5,7 +5,7 @@ mod timing;
 
 use std::{
     env,
-    num::NonZeroU64,
+    num::{NonZeroU32, NonZeroU64},
     path::PathBuf,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -29,6 +29,7 @@ struct Config {
     profile: ProfileSelector,
     webhook: Option<Url>,
     mention_user_id: Option<NonZeroU64>,
+    mention_cooldown: Duration,
     interval: Duration,
     database: PathBuf,
 }
@@ -71,6 +72,13 @@ impl Config {
             .map_err(|_| {
                 anyhow::anyhow!("DISCORD_MENTION_USER_ID must be a numeric Discord user ID")
             })?;
+        let mention_cooldown_polls = setting("DISCORD_MENTION_COOLDOWN_POLLS")
+            .map(|value| value.parse::<NonZeroU32>())
+            .transpose()
+            .map_err(|_| {
+                anyhow::anyhow!("DISCORD_MENTION_COOLDOWN_POLLS must be a positive integer")
+            })?
+            .map_or(3, NonZeroU32::get);
 
         let webhook = if dry_run {
             None
@@ -92,6 +100,7 @@ impl Config {
         } else {
             "forge-notifier.sqlite3"
         };
+        let interval = Duration::from_secs(u64::from(seconds));
         Ok(Self {
             api_key,
             player_uuid,
@@ -99,7 +108,8 @@ impl Config {
             profile,
             webhook,
             mention_user_id,
-            interval: Duration::from_secs(u64::from(seconds)),
+            mention_cooldown: interval.saturating_mul(mention_cooldown_polls),
+            interval,
             database: setting("DATABASE_PATH")
                 .unwrap_or_else(|| default_database.to_owned())
                 .into(),
@@ -159,11 +169,18 @@ async fn main() -> Result<()> {
     );
     let player_uuid = config.player_uuid.simple().to_string();
     let player = config.player_name.as_deref().unwrap_or(&player_uuid);
-    let mut discord = Discord::new(client, config.webhook, player, config.mention_user_id);
+    let mut discord = Discord::new(
+        client,
+        config.webhook,
+        player,
+        config.mention_user_id,
+        config.mention_cooldown,
+    );
 
     let shutdown = tokio::signal::ctrl_c();
     tokio::pin!(shutdown);
     let mut next_poll = Instant::now();
+    let mut first_snapshot = true;
     loop {
         if next_poll <= Instant::now() {
             let (snapshot, rate_delay) = tokio::select! {
@@ -173,9 +190,15 @@ async fn main() -> Result<()> {
             };
             match snapshot {
                 Ok(snapshot) => {
+                    let now = now_ms();
                     store
-                        .observe(&player_uuid, snapshot, &durations, now_ms())
-                        .await?
+                        .observe(&player_uuid, &snapshot, &durations, now)
+                        .await?;
+                    if first_snapshot {
+                        let jobs = store.snapshot_jobs(&player_uuid, &snapshot).await?;
+                        discord.queue_startup(&snapshot, &jobs, now);
+                        first_snapshot = false;
+                    }
                 }
                 Err(reason) => eprintln!("Hypixel poll failed ({reason}). Keeping tracked jobs."),
             }

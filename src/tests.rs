@@ -92,6 +92,7 @@ impl Mock {
             Some(url),
             "TestPlayer",
             mention_user_id,
+            Duration::from_secs(180),
         )
     }
 }
@@ -258,7 +259,7 @@ async fn incomplete_polls_preserve_jobs_and_rate_limit_headers_apply() {
     let (_dir, db) = test_db();
     let mut store = Store::open(&db).await.unwrap();
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, START + 1)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, START + 1)
         .await
         .unwrap();
 
@@ -277,7 +278,7 @@ async fn incomplete_polls_preserve_jobs_and_rate_limit_headers_apply() {
     let (complete, delay) = hypixel.poll().await;
     assert_eq!(delay, Duration::from_secs(85));
     store
-        .observe(PLAYER, complete.unwrap(), &durations, FINISH)
+        .observe(PLAYER, &complete.unwrap(), &durations, FINISH)
         .await
         .unwrap();
     let job = store.due_job(PLAYER, false, FINISH).await.unwrap().unwrap();
@@ -304,14 +305,14 @@ async fn ignores_early_disappearance_and_detects_slot_reuse_after_a_gap() {
     let mut store = Store::open(&db).await.unwrap();
     for now in [START + 1, FINISH - 2000, FINISH + 1] {
         store
-            .observe(PLAYER, snapshot(&hypixel).await, &durations, now)
+            .observe(PLAYER, &snapshot(&hypixel).await, &durations, now)
             .await
             .unwrap();
         assert!(store.due_job(PLAYER, false, now).await.unwrap().is_none());
     }
     let next_finish = replacement_start + (FINISH - START);
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, next_finish)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, next_finish)
         .await
         .unwrap();
     let replacement = store
@@ -351,7 +352,7 @@ async fn skips_old_jobs_and_recovers_a_due_job_after_restart() {
     let (_dir, db) = test_db();
     let mut store = Store::open(&db).await.unwrap();
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, START + 1)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, START + 1)
         .await
         .unwrap();
     assert!(
@@ -365,7 +366,7 @@ async fn skips_old_jobs_and_recovers_a_due_job_after_restart() {
 
     let mut store = Store::open(&db).await.unwrap();
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, FINISH + 1)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, FINISH + 1)
         .await
         .unwrap();
     mock.discord(None)
@@ -376,7 +377,7 @@ async fn skips_old_jobs_and_recovers_a_due_job_after_restart() {
 
     let mut store = Store::open(&db).await.unwrap();
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, FINISH + 2)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, FINISH + 2)
         .await
         .unwrap();
     assert!(
@@ -428,12 +429,12 @@ async fn prefers_api_completion_and_waits_for_known_recipe() {
     let (_dir, db) = test_db();
     let mut store = Store::open(&db).await.unwrap();
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, START + 1)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, START + 1)
         .await
         .unwrap();
     let now = START + 5_000;
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &durations, now)
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, now)
         .await
         .unwrap();
     let job = store.due_job(PLAYER, false, now).await.unwrap().unwrap();
@@ -451,7 +452,7 @@ async fn prefers_api_completion_and_waits_for_known_recipe() {
     }}))
     .unwrap();
     store
-        .observe(PLAYER, snapshot(&hypixel).await, &updated, now + 1)
+        .observe(PLAYER, &snapshot(&hypixel).await, &updated, now + 1)
         .await
         .unwrap();
     let backfilled = store
@@ -485,7 +486,7 @@ async fn retries_webhook_rate_limits_and_transient_or_unconfirmed_responses() {
     let mut store = Store::open(&db).await.unwrap();
     for now in [START + 1, FINISH] {
         store
-            .observe(PLAYER, snapshot(&hypixel).await, &durations, now)
+            .observe(PLAYER, &snapshot(&hypixel).await, &durations, now)
             .await
             .unwrap();
     }
@@ -537,14 +538,188 @@ async fn retries_webhook_rate_limits_and_transient_or_unconfirmed_responses() {
     );
     let state = mock.state.lock().unwrap();
     assert_eq!(state.requests.len(), 6);
-    let payload = state.requests[2].body.as_ref().unwrap();
-    assert_eq!(payload["content"], "<@123456789012345678>");
+    let first = state.requests[2].body.as_ref().unwrap();
+    let retried = state.requests[3].body.as_ref().unwrap();
+    assert_eq!(first, retried);
+    assert_eq!(first["content"], "<@123456789012345678>");
     assert_eq!(
-        payload["allowed_mentions"],
+        first["allowed_mentions"],
         json!({"users": ["123456789012345678"]})
     );
+    for request in &state.requests[4..] {
+        let payload = request.body.as_ref().unwrap();
+        assert!(payload.get("content").is_none());
+        assert_eq!(payload["allowed_mentions"], json!({"parse": []}));
+    }
     for request in &state.requests[2..] {
-        assert_eq!(request.body, state.requests[2].body);
+        assert_eq!(request.body.as_ref().unwrap()["embeds"], first["embeds"]);
         assert_eq!(request.uri.query(), Some("thread_id=42&wait=true"));
+    }
+}
+
+#[tokio::test]
+async fn startup_summarizes_all_slots_with_saved_timing_and_retries_without_a_mention() {
+    let mut jobs = json!({
+        "1": plate(1, START),
+        "3": plate(3, START - 30_000_000),
+        "4": {"id": "NEW_ITEM", "slot": 4, "startTime": START}
+    });
+    jobs["3"]["endTime"] = json!(START - 10_000_000);
+    let mut current = member(jobs.clone(), 0);
+    current["skill_tree"]["experience"] = json!({"mining": 97_000.0});
+    let mock = Mock::start(vec![
+        apple(member(jobs, 20)),
+        response(StatusCode::SERVICE_UNAVAILABLE, json!({}), &[]),
+        apple(current),
+        response(StatusCode::BAD_GATEWAY, json!({}), &[]),
+        response(StatusCode::OK, json!({"id": "1001"}), &[]),
+    ])
+    .await;
+    let hypixel = mock.hypixel(ProfileSelector::Selected);
+    let durations = Durations::load().unwrap();
+    let (_dir, db) = test_db();
+    let mut store = Store::open(&db).await.unwrap();
+    store
+        .observe(PLAYER, &snapshot(&hypixel).await, &durations, START + 1)
+        .await
+        .unwrap();
+    let mut discord = mock.discord(Some("123456789012345678".parse().unwrap()));
+    assert!(hypixel.poll().await.0.is_err());
+    assert_eq!(
+        discord.next_attempt(&mut store, PLAYER).await.unwrap(),
+        None
+    );
+
+    let current = snapshot(&hypixel).await;
+    let now = FINISH - 1;
+    store
+        .observe(PLAYER, &current, &durations, now)
+        .await
+        .unwrap();
+    let jobs = store.snapshot_jobs(PLAYER, &current).await.unwrap();
+    discord.queue_startup(&current, &jobs, now);
+    assert_eq!(
+        discord.next_attempt(&mut store, PLAYER).await.unwrap(),
+        Some(now)
+    );
+    discord.deliver(&mut store, PLAYER, now).await.unwrap();
+    let retry_at = discord
+        .next_attempt(&mut store, PLAYER)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(retry_at >= now + 5_000);
+    discord.deliver(&mut store, PLAYER, retry_at).await.unwrap();
+    assert_eq!(
+        discord.next_attempt(&mut store, PLAYER).await.unwrap(),
+        None
+    );
+
+    let state = mock.state.lock().unwrap();
+    assert_eq!(state.requests.len(), 5);
+    let payload = state.requests[3].body.as_ref().unwrap();
+    assert_eq!(payload, state.requests[4].body.as_ref().unwrap());
+    assert!(payload.get("content").is_none());
+    assert_eq!(payload["allowed_mentions"], json!({"parse": []}));
+    let embed = &payload["embeds"][0];
+    assert_eq!(embed["title"], "Forge status at startup");
+    assert!(
+        embed["description"]
+            .as_str()
+            .unwrap()
+            .contains("**TestPlayer** · Apple")
+    );
+    let slots = embed["fields"].as_array().unwrap();
+    assert_eq!(slots.len(), 7);
+    for (slot, field) in slots.iter().enumerate() {
+        assert_eq!(field["name"], format!("Slot {}", slot + 1));
+    }
+    assert_eq!(
+        slots[0]["value"],
+        "Forging · **Golden Plate**\nEstimated finish <t:1796558890:F> (<t:1796558890:R>)"
+    );
+    assert_eq!(slots[1]["value"], "Empty");
+    assert!(
+        slots[2]["value"]
+            .as_str()
+            .unwrap()
+            .starts_with("Ready to claim · **Golden Plate**")
+    );
+    assert_eq!(slots[3]["value"], "**NEW\\_ITEM**\nFinish time unavailable");
+    assert_eq!(slots[4]["value"], "Empty");
+    assert_eq!(slots[5]["value"], "Locked");
+    assert_eq!(slots[6]["value"], "Locked");
+}
+
+#[tokio::test]
+async fn completion_alerts_mention_at_most_once_per_cooldown_across_restarts() {
+    let member = member(
+        json!({"1": plate(1, START), "2": plate(2, START), "3": plate(3, START)}),
+        20,
+    );
+    let mock = Mock::start(vec![
+        apple(member.clone()),
+        apple(member),
+        response(StatusCode::OK, json!({"id": "1001"}), &[]),
+        response(StatusCode::OK, json!({"id": "1002"}), &[]),
+        response(StatusCode::OK, json!({"id": "1003"}), &[]),
+    ])
+    .await;
+    let hypixel = mock.hypixel(ProfileSelector::Selected);
+    let durations = Durations::load().unwrap();
+    let (_dir, db) = test_db();
+    let mut store = Store::open(&db).await.unwrap();
+    for now in [START + 1, FINISH] {
+        store
+            .observe(PLAYER, &snapshot(&hypixel).await, &durations, now)
+            .await
+            .unwrap();
+    }
+    let mention_user_id = Some("123456789012345678".parse().unwrap());
+    mock.discord(mention_user_id)
+        .deliver(&mut store, PLAYER, FINISH)
+        .await
+        .unwrap();
+    drop(store);
+
+    let mut store = Store::open(&db).await.unwrap();
+    let mut discord = mock.discord(mention_user_id);
+    let soon = FINISH + 1_000;
+    assert!(
+        discord
+            .next_attempt(&mut store, PLAYER)
+            .await
+            .unwrap()
+            .unwrap()
+            <= soon
+    );
+    discord.deliver(&mut store, PLAYER, soon).await.unwrap();
+    discord
+        .deliver(&mut store, PLAYER, FINISH + 196_000)
+        .await
+        .unwrap();
+    assert_eq!(
+        discord.next_attempt(&mut store, PLAYER).await.unwrap(),
+        None
+    );
+
+    let state = mock.state.lock().unwrap();
+    assert_eq!(state.requests.len(), 5);
+    for (index, request) in state.requests[2..].iter().enumerate() {
+        let payload = request.body.as_ref().unwrap();
+        assert_eq!(
+            payload["embeds"][0]["title"],
+            format!("Forge slot {} is ready to claim", index + 1)
+        );
+        if index == 1 {
+            assert!(payload.get("content").is_none());
+            assert_eq!(payload["allowed_mentions"], json!({"parse": []}));
+        } else {
+            assert_eq!(payload["content"], "<@123456789012345678>");
+            assert_eq!(
+                payload["allowed_mentions"],
+                json!({"users": ["123456789012345678"]})
+            );
+        }
     }
 }
