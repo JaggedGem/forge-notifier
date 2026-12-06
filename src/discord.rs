@@ -1,5 +1,6 @@
 use std::{
     io::{self, Write},
+    num::NonZeroU64,
     time::Duration,
 };
 
@@ -18,11 +19,17 @@ pub struct Discord<'a> {
     client: Client,
     webhook: Option<Url>,
     player: &'a str,
+    mention_user_id: Option<NonZeroU64>,
     paused: bool,
 }
 
 impl<'a> Discord<'a> {
-    pub fn new(client: Client, webhook: Option<Url>, player: &'a str) -> Self {
+    pub fn new(
+        client: Client,
+        webhook: Option<Url>,
+        player: &'a str,
+        mention_user_id: Option<NonZeroU64>,
+    ) -> Self {
         let webhook = webhook.map(|mut url| {
             let pairs: Vec<_> = url
                 .query_pairs()
@@ -39,6 +46,7 @@ impl<'a> Discord<'a> {
             client,
             webhook,
             player,
+            mention_user_id,
             paused: false,
         }
     }
@@ -59,7 +67,7 @@ impl<'a> Discord<'a> {
         else {
             return Ok(());
         };
-        let payload = Payload::for_job(&job, self.player)?;
+        let payload = Payload::for_job(&job, self.player, self.mention_user_id)?;
         let Some(webhook) = self.webhook.as_ref() else {
             writeln!(
                 io::stdout().lock(),
@@ -160,13 +168,17 @@ fn time_after(now: i64, duration: Duration) -> i64 {
 
 #[derive(Serialize)]
 pub struct Payload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<String>,
     embeds: [Embed; 1],
     allowed_mentions: AllowedMentions,
 }
 
 #[derive(Serialize)]
-struct AllowedMentions {
-    parse: [&'static str; 0],
+#[serde(untagged)]
+enum AllowedMentions {
+    Disabled { parse: [&'static str; 0] },
+    User { users: [String; 1] },
 }
 
 #[derive(Serialize)]
@@ -184,7 +196,7 @@ struct Field {
 }
 
 impl Payload {
-    pub fn for_job(job: &Job, player: &str) -> Result<Self> {
+    pub fn for_job(job: &Job, player: &str, mention_user_id: Option<NonZeroU64>) -> Result<Self> {
         let recipe = &job
             .recipe
             .as_ref()
@@ -222,7 +234,17 @@ impl Payload {
             bonus
         };
 
+        let (content, allowed_mentions) = match mention_user_id {
+            Some(id) => (
+                Some(format!("<@{id}>")),
+                AllowedMentions::User {
+                    users: [id.to_string()],
+                },
+            ),
+            None => (None, AllowedMentions::Disabled { parse: [] }),
+        };
         Ok(Self {
+            content,
             embeds: [Embed {
                 title: format!("Forge slot {} is ready to claim", job.slot),
                 description: format!("**{}**\n{readiness}", discord_text(&recipe.name)),
@@ -241,7 +263,7 @@ impl Payload {
                     field("Speed bonuses", bonuses, false),
                 ],
             }],
-            allowed_mentions: AllowedMentions { parse: [] },
+            allowed_mentions,
         })
     }
 }

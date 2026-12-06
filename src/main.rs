@@ -5,6 +5,7 @@ mod timing;
 
 use std::{
     env,
+    num::NonZeroU64,
     path::PathBuf,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -27,6 +28,7 @@ struct Config {
     player_name: Option<String>,
     profile: ProfileSelector,
     webhook: Option<Url>,
+    mention_user_id: Option<NonZeroU64>,
     interval: Duration,
     database: PathBuf,
 }
@@ -63,6 +65,12 @@ impl Config {
             seconds > 0,
             "POLL_INTERVAL_SECONDS must be a positive integer"
         );
+        let mention_user_id = setting("DISCORD_MENTION_USER_ID")
+            .map(|value| value.parse::<NonZeroU64>())
+            .transpose()
+            .map_err(|_| {
+                anyhow::anyhow!("DISCORD_MENTION_USER_ID must be a numeric Discord user ID")
+            })?;
 
         let webhook = if dry_run {
             None
@@ -90,6 +98,7 @@ impl Config {
             player_name: setting("PLAYER_NAME"),
             profile,
             webhook,
+            mention_user_id,
             interval: Duration::from_secs(u64::from(seconds)),
             database: setting("DATABASE_PATH")
                 .unwrap_or_else(|| default_database.to_owned())
@@ -150,7 +159,7 @@ async fn main() -> Result<()> {
     );
     let player_uuid = config.player_uuid.simple().to_string();
     let player = config.player_name.as_deref().unwrap_or(&player_uuid);
-    let mut discord = Discord::new(client, config.webhook, player);
+    let mut discord = Discord::new(client, config.webhook, player, config.mention_user_id);
 
     let shutdown = tokio::signal::ctrl_c();
     tokio::pin!(shutdown);

@@ -1,5 +1,6 @@
 use std::{
     collections::VecDeque,
+    num::NonZeroU64,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -81,12 +82,17 @@ impl Mock {
         )
     }
 
-    fn discord(&self) -> Discord<'static> {
+    fn discord(&self, mention_user_id: Option<NonZeroU64>) -> Discord<'static> {
         let url = self
             .base
             .join("api/webhooks/test/secret?wait=false&thread_id=42")
             .unwrap();
-        Discord::new(http_client().unwrap(), Some(url), "TestPlayer")
+        Discord::new(
+            http_client().unwrap(),
+            Some(url),
+            "TestPlayer",
+            mention_user_id,
+        )
     }
 }
 
@@ -362,7 +368,7 @@ async fn skips_old_jobs_and_recovers_a_due_job_after_restart() {
         .observe(PLAYER, snapshot(&hypixel).await, &durations, FINISH + 1)
         .await
         .unwrap();
-    mock.discord()
+    mock.discord(None)
         .deliver(&mut store, PLAYER, FINISH + 1)
         .await
         .unwrap();
@@ -385,7 +391,8 @@ async fn skips_old_jobs_and_recovers_a_due_job_after_restart() {
     assert_eq!(post.method, Method::POST);
     assert_eq!(post.uri.query().unwrap(), "thread_id=42&wait=true");
     let payload = post.body.as_ref().unwrap();
-    assert_eq!(payload["allowed_mentions"]["parse"], json!([]));
+    assert!(payload.get("content").is_none());
+    assert_eq!(payload["allowed_mentions"], json!({"parse": []}));
     assert_eq!(
         payload["embeds"][0]["title"],
         "Forge slot 1 is ready to claim"
@@ -431,7 +438,7 @@ async fn prefers_api_completion_and_waits_for_known_recipe() {
         .unwrap();
     let job = store.due_job(PLAYER, false, now).await.unwrap().unwrap();
     assert_eq!(job.finish_ms(), Some(now));
-    let payload = serde_json::to_value(Payload::for_job(&job, PLAYER).unwrap()).unwrap();
+    let payload = serde_json::to_value(Payload::for_job(&job, PLAYER, None).unwrap()).unwrap();
     assert_eq!(
         payload["embeds"][0]["fields"][4]["name"],
         "Finish time (Hypixel API)"
@@ -482,7 +489,8 @@ async fn retries_webhook_rate_limits_and_transient_or_unconfirmed_responses() {
             .await
             .unwrap();
     }
-    let mut discord = mock.discord();
+    let mention_user_id = "123456789012345678".parse().unwrap();
+    let mut discord = mock.discord(Some(mention_user_id));
     discord.deliver(&mut store, PLAYER, FINISH).await.unwrap();
     let second = discord
         .next_attempt(&mut store, PLAYER)
@@ -500,7 +508,7 @@ async fn retries_webhook_rate_limits_and_transient_or_unconfirmed_responses() {
     drop(store);
 
     let mut store = Store::open(&db).await.unwrap();
-    let mut discord = mock.discord();
+    let mut discord = mock.discord(Some(mention_user_id));
     assert_eq!(
         discord.next_attempt(&mut store, PLAYER).await.unwrap(),
         Some(second)
@@ -529,6 +537,12 @@ async fn retries_webhook_rate_limits_and_transient_or_unconfirmed_responses() {
     );
     let state = mock.state.lock().unwrap();
     assert_eq!(state.requests.len(), 6);
+    let payload = state.requests[2].body.as_ref().unwrap();
+    assert_eq!(payload["content"], "<@123456789012345678>");
+    assert_eq!(
+        payload["allowed_mentions"],
+        json!({"users": ["123456789012345678"]})
+    );
     for request in &state.requests[2..] {
         assert_eq!(request.body, state.requests[2].body);
         assert_eq!(request.uri.query(), Some("thread_id=42&wait=true"));

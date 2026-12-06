@@ -2,23 +2,67 @@
 
 `forge-notifier` polls one Hypixel SkyBlock player and sends one Discord webhook embed per Forge job that becomes ready. Each embed shows the slot, item, player, profile, start and finish times, original and adjusted durations, and speed bonuses. Discord renders the timestamps in each recipient’s time zone.
 
-## Run it
+## Build and run on Ubuntu
 
-Install Rust 1.94 or newer, a C compiler, and CMake. Cargo builds the bundled SQLite library. Copy the example configuration, then fill in the Hypixel API key, Minecraft UUID, and Discord webhook URL.
+On the VM, install the build tools and Rust 1.94 or newer. Cargo builds the bundled SQLite library. [Rust installation guide](https://rust-lang.github.io/book/ch01-01-installation.html)
 
 ```bash
-cp .env.example .env
-cargo run --locked -- --dry-run
-cargo run --release --locked
+sudo apt update
+sudo apt install -y build-essential cmake curl ca-certificates
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+. "$HOME/.cargo/env"
 ```
 
-Dry-run mode polls Hypixel and prints each eligible embed as JSON. It requires a Hypixel key and player UUID. By default it uses `forge-notifier-dry-run.sqlite3`, while normal mode uses `forge-notifier.sqlite3`. A preview leaves the job eligible for live delivery if both modes use the same `DATABASE_PATH`. Use Ctrl-C to stop the process.
+Copy or clone this project to `~/forge-notifier`. Build it from that directory and edit `.env` with the Hypixel API key, Minecraft UUID, and Discord webhook URL.
+
+```bash
+cd ~/forge-notifier
+cargo build --release --locked
+test -f .env || install -m 600 .env.example .env
+chmod 600 .env
+nano .env
+./target/release/forge-notifier --dry-run
+```
+
+Dry-run mode polls Hypixel and prints each eligible webhook payload as JSON. It requires a Hypixel key and player UUID. By default it uses `forge-notifier-dry-run.sqlite3`, while normal mode uses `forge-notifier.sqlite3`. A preview leaves the job eligible for live delivery if both modes use the same `DATABASE_PATH`. Press Ctrl-C to stop the preview and run `./target/release/forge-notifier` from the project directory for live delivery.
+
+### Keep it running after SSH disconnects
+
+Stop any foreground instance and save this user service as `~/.config/systemd/user/forge-notifier.service`. Create the directory with `mkdir -p ~/.config/systemd/user` first. If you chose a different project directory, update both paths in the service.
+
+```ini
+[Unit]
+Description=Hypixel SkyBlock Forge notifier
+
+[Service]
+WorkingDirectory=%h/forge-notifier
+ExecStart=%h/forge-notifier/target/release/forge-notifier
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target
+```
+
+Enable lingering so the user service survives logout and starts at boot. [systemd loginctl documentation](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+
+```bash
+sudo loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now forge-notifier.service
+journalctl --user -u forge-notifier.service -f
+```
+
+After changing `.env` or rebuilding the binary, run `systemctl --user restart forge-notifier.service`.
+
+## Configuration
 
 | Setting | Purpose |
 | --- | --- |
 | `HYPIXEL_API_KEY` | Application key from the Hypixel Developer Dashboard. |
 | `PLAYER_UUID` | Minecraft UUID, with or without dashes. |
 | `DISCORD_WEBHOOK_URL` | Discord webhook URL. Optional in dry-run mode. |
+| `DISCORD_MENTION_USER_ID` | Optional numeric user ID to mention above each embed. |
 | `SKYBLOCK_PROFILE_UUID` | Track a specific profile UUID. |
 | `SKYBLOCK_PROFILE_NAME` | Track a profile by its in-game name, matched case-insensitively. |
 | `PLAYER_NAME` | Optional display name for the embed. Defaults to the player UUID. |
@@ -26,6 +70,8 @@ Dry-run mode polls Hypixel and prints each eligible embed as JSON. It requires a
 | `DATABASE_PATH` | Optional path to the SQLite state file. |
 
 Set at most one profile selector. When both are empty, the notifier follows the profile marked `selected`. A profile UUID disambiguates profiles that share a name. Environment variables take precedence over `.env`. Keep `.env` and the webhook URL private. [Hypixel Public API](https://api.hypixel.net/)
+
+In Discord, enable **User Settings → Advanced → Developer Mode**. Right-click the target user, choose **Copy User ID**, and paste the number into `DISCORD_MENTION_USER_ID` in `.env`. The webhook allows mentions of that user only. Leave the setting blank to send alerts with mentions disabled. [Copy a Discord user ID](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID) · [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object)
 
 ## Timing
 
